@@ -202,12 +202,23 @@ Also exported: `formatDuration`, `formatTimecode`, `hasVideoEncoder`,
 
 ## Browser support
 
-| Feature | Chrome/Edge 94+ | Safari 16.4+ | Firefox |
-|---------|:---:|:---:|:---:|
-| Screen recording | ✅ | ✅ | ✅ |
-| WebCodecs trimming | ✅ | ⚠️ partial | ❌ |
+[WebCodecs](https://caniuse.com/webcodecs) — which powers the trimming and
+transcoding — is now available across all major engines (~93% of global users):
 
-When WebCodecs is unavailable, trimming **degrades gracefully**: `trimVideo` / `createTrimmerExporter` return the original blob, and `<VideoTrimmer>` shows a "Preview only" badge with the handles hidden. Nothing throws.
+| Feature | Chrome / Edge | Safari | Firefox | Opera |
+|---------|:---:|:---:|:---:|:---:|
+| Screen recording (`getDisplayMedia` + `MediaRecorder`) | 94+ | 16.4+ | ✅ | 80+ |
+| WebCodecs trimming / transcoding | 94+ | 16.4+ | 130+ | 80+ |
+
+Safari has shipped WebCodecs **video** support since 16.4 (March 2023, including
+iOS), and Firefox since 130 (2024) — so video trimming works everywhere this
+library targets. Available export codecs still vary by platform: query
+`detectSupportedCodecs()` at runtime rather than assuming (H.265/AV1 encode in
+particular depends on OS/hardware).
+
+When WebCodecs is unavailable, everything **degrades gracefully**: `trimVideo` /
+`createTrimmerExporter` return the original blob, and `<VideoTrimmer>` shows a
+"Preview only" badge with the handles hidden. Nothing throws.
 
 > **Buffer polyfill:** WebM demuxing (via `ts-ebml`) expects a Node-style `Buffer` global. In a bundler like Vite, set it once at app startup:
 > ```ts
