@@ -236,35 +236,62 @@ export class WebMDemuxer implements Demuxer {
     const startUs = _startTime * 1e6;
     const endUs = endTime ? endTime * 1e6 : Number.POSITIVE_INFINITY;
 
+    // First, collect every SimpleBlock sample with its absolute timestamp,
+    // bounded by endUs.
+    const samples: {
+      trackNumber: number;
+      timestampUs: number;
+      keyframe: boolean;
+      data: Uint8Array;
+    }[] = [];
+
     for (const el of this.#elements) {
       if (el.name === "Timestamp" || el.name === "Timecode") {
         clusterTimestamp = el.value as number;
+        continue;
       }
 
-      if (el.name === "SimpleBlock" && el.data) {
-        const parsed = this.#parseSimpleBlock(el.data);
-        if (!parsed) continue;
+      if (el.name === "SimpleBlock") {
+        const data =
+          el.data ?? (el.value instanceof Uint8Array ? el.value : undefined);
+        if (!data) continue;
+        const parsed = this.#parseSimpleBlock(data);
+        if (!parsed || parsed.frameData.byteLength === 0) continue;
 
-        const { trackNumber, timecode, keyframe, frameData } = parsed;
-        const extractor = this.#extractors[trackNumber];
-
-        if (extractor && frameData.byteLength > 0) {
-          const timestampMs = clusterTimestamp + timecode;
-          const timestampUs = timestampMs * 1000;
-
-          if (timestampUs >= startUs && timestampUs <= endUs) {
-            extractor.onSample({
-              type: keyframe ? "key" : "delta",
-              timestamp: timestampUs,
-              duration: 33333,
-              data: frameData,
-            });
-          }
-        }
+        const timestampUs = (clusterTimestamp + parsed.timecode) * 1000;
+        if (timestampUs > endUs) continue;
+        samples.push({
+          trackNumber: parsed.trackNumber,
+          timestampUs,
+          keyframe: parsed.keyframe,
+          data: parsed.frameData,
+        });
       }
     }
 
+    // Emit per extractor, beginning at the last keyframe at/before startUs — a
+    // decoder can't start mid-GOP, and the encoder drops any decoded frames
+    // before startUs itself. Falls back to the first available sample.
     for (const extractor of Object.values(this.#extractors)) {
+      const trackSamples = samples.filter(
+        (s) => s.trackNumber === extractor.track.id,
+      );
+      let decodeStartUs = 0;
+      for (const s of trackSamples) {
+        if (s.keyframe && s.timestampUs <= startUs) {
+          decodeStartUs = s.timestampUs;
+        }
+      }
+      for (const s of trackSamples) {
+        if (s.timestampUs >= decodeStartUs) {
+          extractor.onSample({
+            type: s.keyframe ? "key" : "delta",
+            timestamp: s.timestampUs,
+            duration: 33333,
+            data: s.data,
+          });
+        }
+      }
       extractor.onDone?.();
     }
   }
