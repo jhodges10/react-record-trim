@@ -5,6 +5,7 @@ Screen recording **and** WebCodecs-based video trimming for React — entirely i
 - 🎥 **`useScreenRecorder()`** — capture the screen via `getDisplayMedia` + `MediaRecorder`, with status, elapsed time, and the resulting `Blob`.
 - ✂️ **`<VideoTrimmer />`** — a self-contained trimmer UI with draggable in/out handles, scrubbing, mute, and frame-accurate WebCodecs re-encoding.
 - 🧩 **Headless `trimVideo()`** — trim a recording with no UI at all.
+- 🎛️ **Transcode + downscale on export** — convert WebM to H.264 / H.265 / AV1 (whatever the browser can natively encode) and scale down to 1080p/720p/etc., aspect ratio preserved.
 - 📦 **Zero CSS to import** — the component injects its own styles.
 - 🪶 Tiny peer surface — only `react` is a peer dependency.
 
@@ -132,17 +133,72 @@ const trimmed = await exporter();
 import { trimVideo } from "react-record-trim";
 
 const clip = await trimVideo(blobUrl, {
-  start: 2.5,  // seconds
+  start: 2.5,        // seconds
   end: 8.0,
   mute: false,
+  codec: "h264",     // optional: transcode (default = keep source codec)
+  maxWidth: 1920,    // optional: downscale bounding box (aspect ratio kept)
+  maxHeight: 1080,
   onProgress: (p) => console.log(p),
 });
 ```
 
+## Export formats & downscaling
+
+Recordings are captured as WebM/VP9 (what Chrome and Edge produce natively). On
+export you can transcode to whatever the browser can **natively** encode and
+downscale to a smaller resolution — all via WebCodecs, still no server.
+
+### `detectSupportedCodecs()`
+
+Probes the browser and returns the codecs it can encode, in preference order.
+Use it to build a format picker (see the [demo](./demo/ExportDialog.tsx)).
+
+```ts
+import { detectSupportedCodecs } from "react-record-trim";
+
+const codecs = await detectSupportedCodecs();
+// e.g. [
+//   { id: "h264", label: "H.264 (AVC)", container: "mp4",  extension: "mp4" },
+//   { id: "h265", label: "H.265 (HEVC)", container: "mp4", extension: "mp4" },
+//   { id: "av1",  label: "AV1",          container: "mp4", extension: "mp4" },
+//   { id: "vp9",  label: "VP9",          container: "webm", extension: "webm" },
+// ]
+```
+
+Support is hardware/OS dependent — H.265 and AV1 in particular are only listed
+when the platform can encode them. Returns `[]` where WebCodecs is unavailable.
+
+### Codec + resolution on export
+
+Both `trimVideo` and `createTrimmerExporter` accept a `codec` and a
+`maxWidth`/`maxHeight` bounding box:
+
+```ts
+const exporter = createTrimmerExporter(blobUrl, trimState, {
+  codec: "h264",     // ExportCodecId — omit to keep the source codec
+  maxWidth: 1280,    // fit within 1280×720, preserving aspect ratio (never upscales)
+  maxHeight: 720,
+  onProgress: (p) => console.log(p),
+});
+const mp4 = await exporter(); // Blob, type "video/mp4"
+```
+
+`RESOLUTION_PRESETS` (Original / 4K / 1440p / 1080p / 720p / 480p) and the
+`fitDimensions(srcW, srcH, maxW, maxH)` helper are exported for building a
+resolution menu. `fitDimensions` only ever scales down and rounds to even
+dimensions (required by codecs).
+
+> Audio is not currently carried into transcoded output.
+
 ### Utilities & types
 
-Also exported: `formatDuration`, `formatTimecode`, `hasVideoEncoder`, and the types
-`TrimState`, `TrimOptions`, `RecordingStatus`, `ScreenRecorderOptions`, `ScreenRecorderResult`, `MediaMetadata`, `VideoTrackInfo`, `AudioTrackInfo`.
+Also exported: `formatDuration`, `formatTimecode`, `hasVideoEncoder`,
+`detectSupportedCodecs`, `getCodecCandidate`, `fitDimensions`,
+`RESOLUTION_PRESETS`, `CODEC_CANDIDATES`, and the types `TrimState`,
+`TrimOptions`, `ExportCodec`, `ExportCodecId`, `ExportControls`,
+`ResolutionPreset`, `RecordingStatus`, `ScreenRecorderOptions`,
+`ScreenRecorderResult`, `MediaMetadata`, `VideoTrackInfo`, `AudioTrackInfo`.
 
 ## Browser support
 

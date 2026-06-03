@@ -12,7 +12,7 @@ import {
   formatTimecode,
   hasVideoEncoder,
 } from "../lib/utils";
-import type { TrimState } from "../types";
+import type { ExportControls, TrimState } from "../types";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -27,7 +27,12 @@ export interface VideoTrimmerProps {
   className?: string;
   style?: CSSProperties;
   onStateChange?: (state: TrimState) => void;
-  onLoad?: (info: { duration: number; hasAudio: boolean }) => void;
+  onLoad?: (info: {
+    duration: number;
+    hasAudio: boolean;
+    width: number;
+    height: number;
+  }) => void;
   onError?: (error: Error) => void;
 }
 
@@ -77,6 +82,16 @@ export function VideoTrimmer({
   isDraggingRef.current = isDragging;
   isPlayingRef.current = isPlaying;
 
+  // Hold callback props in refs so effects can depend only on real data
+  // (e.g. `source`) and never re-run just because a parent passed a fresh
+  // inline `onLoad`/`onError`/`onStateChange` closure on every render.
+  const onLoadRef = useRef(onLoad);
+  const onErrorRef = useRef(onError);
+  const onStateChangeRef = useRef(onStateChange);
+  onLoadRef.current = onLoad;
+  onErrorRef.current = onError;
+  onStateChangeRef.current = onStateChange;
+
   // Initialize video when source changes
   useEffect(() => {
     const video = videoRef.current;
@@ -88,8 +103,7 @@ export function VideoTrimmer({
     video.src = source;
     video.load();
 
-    const handleLoadedMetadata = () => {
-      const dur = video.duration;
+    const finalizeDuration = (dur: number) => {
       setDuration(dur);
       setTrimStart(0);
       setTrimEnd(dur);
@@ -97,10 +111,38 @@ export function VideoTrimmer({
       setIsLoaded(true);
       video.currentTime = 0;
       setCurrentTime(0);
-      onLoad?.({ duration: dur, hasAudio: true });
+      onLoadRef.current?.({
+        duration: dur,
+        hasAudio: true,
+        width: video.videoWidth,
+        height: video.videoHeight,
+      });
+    };
+
+    const handleLoadedMetadata = () => {
+      const dur = video.duration;
+      if (Number.isFinite(dur) && dur > 0) {
+        finalizeDuration(dur);
+        return;
+      }
+      // MediaRecorder-produced WebM blobs (screen recordings, canvas captures)
+      // ship without a duration in the header, so `video.duration` comes back
+      // as Infinity or ~0. Seeking past the end forces the media engine to
+      // scan the file and emit `durationchange` with the real value.
+      const handleDurationChange = () => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          video.removeEventListener("durationchange", handleDurationChange);
+          finalizeDuration(video.duration);
+        }
+      };
+      video.addEventListener("durationchange", handleDurationChange);
+      video.currentTime = 1e101;
     };
 
     const handleTimeUpdate = () => {
+      // Don't enforce trim bounds until the real duration is known — otherwise
+      // the duration-resolution seek above is yanked back to 0 mid-scan.
+      if (durationRef.current <= 0) return;
       if (video.currentTime >= trimEndRef.current) {
         video.pause();
         video.currentTime = trimEndRef.current;
@@ -133,7 +175,7 @@ export function VideoTrimmer({
     const handleError = () => {
       const msg = video.error?.message || "Failed to load video";
       setErrorMsg(msg);
-      onError?.(video.error ? new Error(msg) : new Error(msg));
+      onErrorRef.current?.(video.error ? new Error(msg) : new Error(msg));
     };
 
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
@@ -149,18 +191,18 @@ export function VideoTrimmer({
       video.removeEventListener("pause", handlePause);
       video.removeEventListener("error", handleError);
     };
-  }, [source, onLoad, onError]);
+  }, [source]);
 
   // Sync state changes outward
   useEffect(() => {
     if (!isLoaded || !duration) return;
-    onStateChange?.({
+    onStateChangeRef.current?.({
       start: trimStart,
       end: trimEnd,
       mute: isMuted,
       isFullDuration: Math.abs(trimEnd - trimStart - duration) < 0.1,
     });
-  }, [trimStart, trimEnd, isMuted, isLoaded, duration, onStateChange]);
+  }, [trimStart, trimEnd, isMuted, isLoaded, duration]);
 
   // Keep playhead within trim bounds
   useEffect(() => {
@@ -402,25 +444,43 @@ export function VideoTrimmer({
   );
 }
 
-// Imperative API for exporting trimmed video
+// Imperative API for exporting trimmed video.
+//
+// The third argument accepts either a plain progress callback (legacy form) or
+// an ExportControls object to also pick a target codec and/or downscale. When
+// no conversion is requested and the selection spans the full duration, the
+// original blob is returned untouched.
 export function createTrimmerExporter(
   source: string,
   state: TrimState | null,
-  onProgress?: (progress: number) => void,
+  controls?: ExportControls | ((progress: number) => void),
 ): () => Promise<Blob> {
+  const opts: ExportControls =
+    typeof controls === "function"
+      ? { onProgress: controls }
+      : (controls ?? {});
+  const wantsConversion =
+    opts.codec != null || opts.maxWidth != null || opts.maxHeight != null;
+
   return async () => {
     if (!source) throw new Error("No source to export");
 
-    if (!state || state.isFullDuration || !hasVideoEncoder()) {
+    const passthrough =
+      !hasVideoEncoder() ||
+      ((!state || state.isFullDuration) && !wantsConversion);
+    if (passthrough) {
       const response = await fetch(source);
       return response.blob();
     }
 
     return trimVideo(source, {
-      start: state.start,
-      end: state.end,
-      mute: state.mute,
-      onProgress,
+      start: state?.start ?? 0,
+      end: state?.end ?? Number.POSITIVE_INFINITY,
+      mute: state?.mute ?? false,
+      codec: opts.codec,
+      maxWidth: opts.maxWidth,
+      maxHeight: opts.maxHeight,
+      onProgress: opts.onProgress,
     });
   };
 }
