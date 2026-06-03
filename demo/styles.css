@@ -23,23 +23,29 @@ body {
 }
 
 .page {
-  max-width: 880px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 56px 24px 40px;
+  padding: 80px 32px 56px;
+}
+
+.page-header {
+  text-align: center;
+  margin-bottom: 40px;
 }
 
 .page-header h1 {
-  margin: 0 0 8px;
-  font-size: 30px;
-  letter-spacing: -0.02em;
+  margin: 0 0 12px;
+  font-size: 38px;
+  letter-spacing: -0.03em;
   font-family: ui-monospace, "SF Mono", "Geist Mono", monospace;
 }
 
 .page-header p {
-  margin: 0;
+  margin: 0 auto;
   color: var(--muted);
   line-height: 1.6;
-  max-width: 60ch;
+  font-size: 16px;
+  max-width: 56ch;
 }
 
 .page-header code {
@@ -51,19 +57,28 @@ body {
 }
 
 .panel {
-  margin-top: 28px;
-  background: var(--panel);
+  position: relative;
+  margin: 0 auto;
+  max-width: 960px;
+  background: linear-gradient(180deg, #161a23 0%, var(--panel) 100%);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 24px;
-  min-height: 180px;
+  border-radius: 16px;
+  padding: 28px;
+  min-height: 320px;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
+    0 24px 60px rgba(0, 0, 0, 0.35);
 }
 
 .empty {
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 460px;
 }
 
 .hint {
@@ -150,36 +165,45 @@ body {
 }
 
 .trimmer {
-  height: 420px;
+  height: 440px;
   background: #000;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
+  border: 1px solid var(--border);
 }
 
 .actions {
   display: flex;
   gap: 10px;
   justify-content: flex-end;
-  margin-top: 16px;
+  margin-top: 18px;
 }
 
 .result {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .result-video {
   width: 100%;
-  max-height: 440px;
-  border-radius: 8px;
+  max-width: 760px;
+  max-height: 460px;
+  border-radius: 10px;
   background: #000;
   display: block;
+  border: 1px solid var(--border);
 }
 
 .result-meta {
+  width: 100%;
+  max-width: 760px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 14px;
+  gap: 16px;
+  margin-top: 16px;
   color: var(--muted);
   font-size: 14px;
 }
@@ -195,10 +219,11 @@ body {
 }
 
 .page-footer {
-  margin-top: 32px;
+  margin-top: 36px;
   display: flex;
   gap: 10px;
   align-items: center;
+  justify-content: center;
   color: var(--muted);
   font-size: 13px;
 }
@@ -209,4 +234,98 @@ body {
 
 .page-footer a:hover {
   color: var(--text);
+}
+
+/* Export dialog */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.dialog {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.dialog-title {
+  margin: 0 0 18px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.field-label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.select {
+  width: 100%;
+  appearance: none;
+  background-color: #1c2130;
+  /* Custom chevron (native arrow is removed by appearance: none). */
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="%239aa3b2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>');
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 36px 9px 12px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+
+.dialog-progress {
+  margin-top: 22px;
+}
+
+.progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #1c2130;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s ease;
+}
+
+.progress-label {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
